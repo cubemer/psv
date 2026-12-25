@@ -319,16 +319,21 @@ const els = {
 
 // ───────────────────────── sound and haptics ─────────────────────────
 
-const audio = { ctx: null, primes: 0 };
+const audio = { ctx: null };
 const SOUNDS = {                       // [frequency hz, delay s, length s]
   open: [[784, 0, .24], [1175, .07, .32]],
   swap: [[1047, 0, .18]],
   back: [[1175, 0, .2], [784, .07, .3]],
 };
 
-// runs on tap-like events only: ios ignores audio set up in pointerdown or after a drag
+// ios ignores audio set up outside a real tap, and the end of a swipe is not one: skip those
+function isRealGesture() {
+  return !navigator.userActivation || navigator.userActivation.isActive;
+}
+
 function unlockAudio() {
   app.gestured = true;
+  if (!isRealGesture()) return;
   try {
     audio.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
     if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});  // ios also reports 'interrupted'
@@ -336,10 +341,8 @@ function unlockAudio() {
   } catch { /* no web audio */ }
 }
 
-// ios only opens the output once a source starts inside a tap, so start a silent one the first few taps
+// ios only opens the output once a source starts inside a tap, so start a silent one on every tap
 function primeAudio() {
-  if (audio.primes >= 4) return;
-  audio.primes += 1;
   const source = audio.ctx.createBufferSource();
   source.buffer = audio.ctx.createBuffer(1, 1, 22050);
   source.connect(audio.ctx.destination);
