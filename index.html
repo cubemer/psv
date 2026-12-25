@@ -76,7 +76,8 @@
     cursor: pointer;
     touch-action: manipulation;
   }
-  button:focus-visible { outline: 1px solid var(--text); outline-offset: 4px; }
+  a { color: inherit; text-decoration: none; }
+  a:focus-visible, button:focus-visible { outline: 1px solid var(--text); outline-offset: 4px; }
   .ctl {
     display: inline-flex;
     align-items: center;
@@ -141,8 +142,10 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     container-type: size;
-    padding: 8px var(--side-r) calc(16px + env(safe-area-inset-bottom)) var(--side-l);
+    padding: 8px var(--side-r) 8px var(--side-l);
   }
+  /* pinned by layout under the scroller, never position:fixed */
+  .foot { padding-bottom: env(safe-area-inset-bottom); }
 
   .gallery {
     display: grid;
@@ -241,6 +244,9 @@
   <div id="scroll">
     <div id="gallery" class="gallery"></div>
     <div id="list" class="list" hidden></div>
+  </div>
+  <div class="bar foot">
+    <a class="ctl" href="https://github.com/cubemer/psv" target="_blank" rel="noopener">Source</a>
   </div>
 </main>
 
