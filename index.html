@@ -330,7 +330,7 @@ function unlockAudio() {
   app.gestured = true;
   try {
     audio.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
-    if (audio.ctx.state === 'suspended') audio.ctx.resume();
+    if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});  // ios also reports 'interrupted'
   } catch { /* no web audio */ }
 }
 
@@ -339,7 +339,7 @@ function ping(freq, at, length) {
   const { ctx } = audio;
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(.0001, at);
-  gain.gain.exponentialRampToValueAtTime(.07, at + .008);
+  gain.gain.exponentialRampToValueAtTime(.2, at + .008);
   gain.gain.exponentialRampToValueAtTime(.0001, at + length);
   gain.connect(ctx.destination);
   [[freq, 1], [freq * 2.76, .25]].forEach(([f, level]) => {
@@ -353,16 +353,37 @@ function ping(freq, at, length) {
   });
 }
 
-function play(name) {
-  if (app.muted || !audio.ctx) return;
+function schedule(name) {
   const now = audio.ctx.currentTime + .01;
   SOUNDS[name].forEach(([freq, delay, length]) => ping(freq, now + delay, length));
 }
 
+// if the context is still waking up (first tap on ios), wait for it rather than lose the sound
+function play(name) {
+  if (app.muted || !audio.ctx) return;
+  if (audio.ctx.state === 'running') schedule(name);
+  else audio.ctx.resume().then(() => schedule(name)).catch(() => {});
+}
+
+// ios safari has no vibrate, but toggling a native switch input gives a system tick (17.4+)
+function switchTick() {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.setAttribute('switch', '');
+  label.hidden = true;
+  label.append(input);
+  document.body.append(label);
+  label.click();
+  label.remove();
+}
+
 function buzz() {
-  if (!app.gestured || !navigator.vibrate) return;
+  if (!app.gestured) return;
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;  // chrome logs an error otherwise
-  try { navigator.vibrate(10); } catch { /* unsupported */ }
+  try {
+    if (navigator.vibrate) navigator.vibrate(10); else switchTick();
+  } catch { /* unsupported */ }
 }
 
 function renderSound() {
