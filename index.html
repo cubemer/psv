@@ -319,19 +319,31 @@ const els = {
 
 // ───────────────────────── sound and haptics ─────────────────────────
 
-const audio = { ctx: null };
+const audio = { ctx: null, primes: 0 };
 const SOUNDS = {                       // [frequency hz, delay s, length s]
   open: [[784, 0, .24], [1175, .07, .32]],
   swap: [[1047, 0, .18]],
   back: [[1175, 0, .2], [784, .07, .3]],
 };
 
+// runs on tap-like events only: ios ignores audio set up in pointerdown or after a drag
 function unlockAudio() {
   app.gestured = true;
   try {
     audio.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
     if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});  // ios also reports 'interrupted'
+    primeAudio();
   } catch { /* no web audio */ }
+}
+
+// ios only opens the output once a source starts inside a tap, so start a silent one the first few taps
+function primeAudio() {
+  if (audio.primes >= 4) return;
+  audio.primes += 1;
+  const source = audio.ctx.createBufferSource();
+  source.buffer = audio.ctx.createBuffer(1, 1, 22050);
+  source.connect(audio.ctx.destination);
+  source.start(0);
 }
 
 // one glassy ping: a sine plus a quiet inharmonic partial, fast attack, long tail
@@ -353,37 +365,19 @@ function ping(freq, at, length) {
   });
 }
 
-function schedule(name) {
+// always schedule right away, inside the gesture: a context that is still waking plays it once it starts
+function play(name) {
+  if (app.muted || !audio.ctx) return;
+  if (audio.ctx.state !== 'running') audio.ctx.resume().catch(() => {});
   const now = audio.ctx.currentTime + .01;
   SOUNDS[name].forEach(([freq, delay, length]) => ping(freq, now + delay, length));
 }
 
-// if the context is still waking up (first tap on ios), wait for it rather than lose the sound
-function play(name) {
-  if (app.muted || !audio.ctx) return;
-  if (audio.ctx.state === 'running') schedule(name);
-  else audio.ctx.resume().then(() => schedule(name)).catch(() => {});
-}
-
-// ios safari has no vibrate, but toggling a native switch input gives a system tick (17.4+)
-function switchTick() {
-  const label = document.createElement('label');
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.setAttribute('switch', '');
-  label.hidden = true;
-  label.append(input);
-  document.body.append(label);
-  label.click();
-  label.remove();
-}
-
+// silent no-op where vibrate does not exist (ios safari)
 function buzz() {
-  if (!app.gestured) return;
+  if (!app.gestured || !navigator.vibrate) return;
   if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;  // chrome logs an error otherwise
-  try {
-    if (navigator.vibrate) navigator.vibrate(10); else switchTick();
-  } catch { /* unsupported */ }
+  try { navigator.vibrate(10); } catch { /* unsupported */ }
 }
 
 function renderSound() {
@@ -555,7 +549,7 @@ function onLandingClick(e) {
 }
 
 function bindUi() {
-  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach((type) =>
+  ['touchend', 'click', 'keydown'].forEach((type) =>
     addEventListener(type, unlockAudio, { capture: true, passive: true }));
   els.sound.addEventListener('click', toggleSound);
   els.modeText.addEventListener('click', () => setMode('text'));
