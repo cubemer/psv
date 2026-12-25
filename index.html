@@ -1,0 +1,949 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#fdfcfa">
+<meta name="description" content="The five platonic solids, as crystals you can turn over.">
+<title>Platonic Solids</title>
+<link rel="icon" href="data:,">
+
+<style>
+  :root {
+    --bg: #fdfcfa;
+    --text: #343a40;
+    --active: #000;
+    --inactive: #6f513e;
+    --hairline: rgba(198, 190, 174, .5);
+    --pad: 16px;
+    --head: 56px;
+    --gap: 16px;
+    --cap: 62px;                       /* caption block under a slot */
+    --side-l: max(var(--pad), env(safe-area-inset-left));
+    --side-r: max(var(--pad), env(safe-area-inset-right));
+  }
+  @media (min-width: 770px) {
+    :root { --pad: 29px; --head: 80px; --gap: 24px; }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; }
+  [hidden] { display: none !important; }
+
+  /* static-app lock: the document never scrolls, #scroll is the only scroller */
+  html {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    background: var(--bg);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior: none;
+    display: flex;
+    flex-direction: column;
+    color: var(--text);
+    font: 500 1.03rem/1.35 "Neue Haas Grotesk Display Pro", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    letter-spacing: .04em;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* the one canvas sits behind all ui; dom stays transparent above it */
+  #gl {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 0;
+    touch-action: none;
+    background: var(--bg);
+  }
+
+  /* ---------- controls: plain text, color is the only state ---------- */
+  button {
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  button:focus-visible { outline: 1px solid var(--text); outline-offset: 4px; }
+  .ctl {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-size: 16px;
+    text-transform: uppercase;
+    color: var(--inactive);
+    transition: color .25s ease-out;
+  }
+  .ctl[aria-pressed="true"] { color: var(--active); }
+  .ctl:disabled { color: var(--hairline); cursor: default; }
+  .ctl svg { width: 20px; height: 20px; flex: none; }
+  @media (min-width: 770px) { .ctl { font-size: 18px; } }
+  @media (hover: hover) and (pointer: fine) {
+    .ctl:hover, .row:hover, .slot:hover .cap { color: var(--hairline); }
+  }
+
+  /* ---------- header ---------- */
+  header {
+    position: relative;
+    z-index: 2;
+    flex-shrink: 0;
+    height: calc(var(--head) + env(safe-area-inset-top));
+    padding: env(safe-area-inset-top) var(--side-r) 0 var(--side-l);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--bg);
+  }
+  h1 {
+    font-size: 28px;
+    font-weight: 500;
+    line-height: 1;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  @media (max-width: 379px) { h1 { font-size: 7vw; } }
+
+  .bar {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 var(--side-r) 0 var(--side-l);
+  }
+
+  /* ---------- landing ---------- */
+  #landing, #inspect {
+    position: relative;
+    z-index: 1;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  #landing .bar { background: var(--bg); }
+  #scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    container-type: size;
+    padding: 8px var(--side-r) calc(16px + env(safe-area-inset-bottom)) var(--side-l);
+  }
+
+  .gallery {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--gap);
+    align-content: start;
+  }
+  .slot { display: block; width: 100%; min-height: 44px; }
+  .square {
+    display: block;
+    aspect-ratio: 1;
+    /* phones: shrink the square so 3 rows always fit the scroller height */
+    width: max(88px, min(100%, calc((100cqh - 2 * var(--gap)) / 3 - var(--cap))));
+    border: 1px solid var(--hairline);
+  }
+  .cap { display: block; padding-top: 10px; transition: color .25s ease-out; }
+  .cap span { display: block; white-space: nowrap; }
+  em { font-style: italic; font-size: 1.3rem; line-height: 1.25; }
+  .num { font-size: 12px; }
+  @media (min-width: 770px) {
+    .gallery { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .square { width: min(100%, max(88px, calc(100cqh - var(--cap)))); }
+  }
+
+  .list { border-top: 1px solid var(--hairline); }
+  .row {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    width: 100%;
+    min-height: 44px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--hairline);
+    transition: color .25s ease-out;
+  }
+  .row .meta { margin-left: auto; text-align: right; white-space: nowrap; }
+
+  /* ---------- inspect: an overlay, gestures fall through to the canvas ---------- */
+  #inspect { pointer-events: none; }
+  #inspect .ctl { pointer-events: auto; }
+  .pos { font-size: 16px; }
+  .body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #stage { position: relative; flex: 1; min-height: 0; min-width: 0; }
+  #hint {
+    position: absolute;
+    left: 0; right: 0; bottom: 10px;
+    padding: 0 var(--pad);
+    text-align: center;
+    font-size: .9rem;
+    opacity: 0;
+    transition: opacity .6s ease-out;
+  }
+  #hint.show { opacity: 1; }
+  .info {
+    flex-shrink: 0;
+    padding: 0 var(--side-r) calc(20px + env(safe-area-inset-bottom)) var(--side-l);
+  }
+  .info .title { display: flex; align-items: baseline; gap: 12px; padding-bottom: 12px; }
+  .info .stat {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-top: 1px solid var(--hairline);
+  }
+  @media (orientation: landscape) {
+    .body { flex-direction: row; align-items: flex-end; }
+    #stage { align-self: stretch; }
+    .info { width: min(380px, 44vw); padding-left: 0; }
+  }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+
+<body>
+<canvas id="gl" aria-hidden="true"></canvas>
+
+<header>
+  <h1>Platonic Solids</h1>
+  <button id="sound" class="ctl" type="button" aria-pressed="true">Sound</button>
+</header>
+
+<main id="landing">
+  <div class="bar">
+    <button id="mode-text" class="ctl" type="button" aria-pressed="false">Text</button>
+    <button id="mode-gallery" class="ctl" type="button" aria-pressed="true">Gallery</button>
+  </div>
+  <div id="scroll">
+    <div id="gallery" class="gallery"></div>
+    <div id="list" class="list" hidden></div>
+  </div>
+</main>
+
+<section id="inspect" hidden>
+  <div class="bar">
+    <button id="back" class="ctl" type="button">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.25" aria-hidden="true"><path d="M17 10H3M8 5l-5 5 5 5"/></svg>
+      Index
+    </button>
+    <span id="pos" class="pos"></span>
+  </div>
+  <div class="body">
+    <div id="stage"><p id="hint">Drag the crystal to spin, swipe beside it to switch</p></div>
+    <div class="info">
+      <div class="title"><span id="i-num" class="num"></span><em id="i-name"></em></div>
+      <div class="stat"><span>Element</span><span id="i-element"></span></div>
+      <div class="stat"><span>Schläfli</span><span id="i-schlafli"></span></div>
+      <div class="stat"><span>Dual</span><span id="i-dual"></span></div>
+      <div class="stat"><span>Dihedral angle</span><span id="i-dihedral"></span></div>
+    </div>
+  </div>
+</section>
+
+<script type="module">
+// ───────────────────────── data ─────────────────────────
+
+const SOLIDS = [
+  { id: 'tetrahedron',  name: 'Tetrahedron',  element: 'Fire',   schlafli: '{3,3}', dual: 'Self-dual',    dihedral: '70.53°',  tint: 0xf2541b, nudge: 1.18 },
+  { id: 'cube',         name: 'Cube',         element: 'Earth',  schlafli: '{4,3}', dual: 'Octahedron',   dihedral: '90°',     tint: 0x4c8a3a, nudge: 1.04 },
+  { id: 'octahedron',   name: 'Octahedron',   element: 'Air',    schlafli: '{3,4}', dual: 'Cube',         dihedral: '109.47°', tint: 0xe2b21c, nudge: 1.08 },
+  { id: 'dodecahedron', name: 'Dodecahedron', element: 'Aether', schlafli: '{5,3}', dual: 'Icosahedron',  dihedral: '116.57°', tint: 0x7a4fd6, nudge: 0.96 },
+  { id: 'icosahedron',  name: 'Icosahedron',  element: 'Water',  schlafli: '{3,5}', dual: 'Dodecahedron', dihedral: '138.19°', tint: 0x1f6fd6, nudge: 0.96 },
+];
+const BG = '#fdfcfa';
+const INK = '#343a40';
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+// ───────────────────────── helpers ─────────────────────────
+
+const $ = (selector) => document.querySelector(selector);
+const pad2 = (n) => String(n).padStart(2, '0');
+const wrap = (i) => (i + SOLIDS.length) % SOLIDS.length;
+const clamp01 = (t) => Math.min(1, Math.max(0, t));
+const easeInOut = (t) => (t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+function load(key, fallback) {
+  try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, value); } catch { /* private mode, ignore */ }
+}
+
+// ───────────────────────── app state ─────────────────────────
+
+const app = {
+  view: 'landing',                    // 'landing' | 'inspect'
+  index: 0,
+  mode: load('psv-mode', 'gallery'),  // 'gallery' | 'text'
+  muted: load('psv-muted', '0') === '1',
+  gestured: false,
+  webgl: 'pending',                   // 'pending' | true | false
+  stage: null,
+};
+
+const els = {
+  canvas: $('#gl'), landing: $('#landing'), inspect: $('#inspect'), scroll: $('#scroll'),
+  gallery: $('#gallery'), list: $('#list'), stage: $('#stage'), hint: $('#hint'),
+  sound: $('#sound'), modeText: $('#mode-text'), modeGallery: $('#mode-gallery'), back: $('#back'),
+};
+
+// ───────────────────────── sound and haptics ─────────────────────────
+
+const audio = { ctx: null };
+const SOUNDS = {                       // [frequency hz, delay s, length s]
+  open: [[784, 0, .24], [1175, .07, .32]],
+  swap: [[1047, 0, .18]],
+  back: [[1175, 0, .2], [784, .07, .3]],
+};
+
+function unlockAudio() {
+  app.gestured = true;
+  try {
+    audio.ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.ctx.state === 'suspended') audio.ctx.resume();
+  } catch { /* no web audio */ }
+}
+
+// one glassy ping: a sine plus a quiet inharmonic partial, fast attack, long tail
+function ping(freq, at, length) {
+  const { ctx } = audio;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(.0001, at);
+  gain.gain.exponentialRampToValueAtTime(.07, at + .008);
+  gain.gain.exponentialRampToValueAtTime(.0001, at + length);
+  gain.connect(ctx.destination);
+  [[freq, 1], [freq * 2.76, .25]].forEach(([f, level]) => {
+    const osc = ctx.createOscillator();
+    const part = ctx.createGain();
+    osc.frequency.value = f;
+    part.gain.value = level;
+    osc.connect(part).connect(gain);
+    osc.start(at);
+    osc.stop(at + length + .02);
+  });
+}
+
+function play(name) {
+  if (app.muted || !audio.ctx) return;
+  const now = audio.ctx.currentTime + .01;
+  SOUNDS[name].forEach(([freq, delay, length]) => ping(freq, now + delay, length));
+}
+
+function buzz() {
+  if (!app.gestured || !navigator.vibrate) return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;  // chrome logs an error otherwise
+  try { navigator.vibrate(10); } catch { /* unsupported */ }
+}
+
+function renderSound() {
+  els.sound.textContent = app.muted ? 'Mute' : 'Sound';
+  els.sound.setAttribute('aria-pressed', String(!app.muted));
+  els.sound.setAttribute('aria-label', app.muted ? 'Sound is muted' : 'Sound is on');
+}
+
+function toggleSound() {
+  app.muted = !app.muted;
+  save('psv-muted', app.muted ? '1' : '0');
+  renderSound();
+  play('swap');
+}
+
+// ───────────────────────── landing ─────────────────────────
+
+function slotMarkup(s, i) {
+  return `<button class="slot" type="button" data-i="${i}" aria-label="Inspect ${s.name}">
+    <span class="square"></span>
+    <span class="cap"><em>${s.name}</em><span>${s.element}, ${s.schlafli}</span></span>
+  </button>`;
+}
+
+function rowMarkup(s, i) {
+  return `<button class="row" type="button" data-i="${i}">
+    <span class="num">(${pad2(i + 1)})</span><em>${s.name}</em>
+    <span class="meta">${s.element}, ${s.schlafli}</span>
+  </button>`;
+}
+
+function buildLanding() {
+  els.gallery.innerHTML = SOLIDS.map(slotMarkup).join('');
+  els.list.innerHTML = SOLIDS.map(rowMarkup).join('');
+}
+
+// gallery needs webgl; without it the text index is the whole landing
+function effectiveMode() {
+  return app.webgl === false ? 'text' : app.mode;
+}
+
+function renderMode() {
+  const mode = effectiveMode();
+  els.gallery.hidden = mode !== 'gallery';
+  els.list.hidden = mode !== 'text';
+  els.modeText.setAttribute('aria-pressed', String(mode === 'text'));
+  els.modeGallery.setAttribute('aria-pressed', String(mode === 'gallery'));
+  els.modeGallery.disabled = app.webgl === false;
+  syncStage();
+}
+
+function setMode(mode) {
+  app.mode = mode;
+  save('psv-mode', mode);
+  renderMode();
+}
+
+function syncStage() {
+  app.stage?.show(app.view, effectiveMode());
+}
+
+// ───────────────────────── inspect ─────────────────────────
+
+function renderInfo() {
+  const s = SOLIDS[app.index];
+  $('#i-num').textContent = `(${pad2(app.index + 1)})`;
+  $('#i-name').textContent = s.name;
+  $('#i-element').textContent = s.element;
+  $('#i-schlafli').textContent = s.schlafli;
+  $('#i-dual').textContent = s.dual;
+  $('#i-dihedral').textContent = s.dihedral;
+  $('#pos').textContent = `${app.index + 1} / ${SOLIDS.length}`;
+}
+
+function showHintOnce() {
+  if (!app.stage || load('psv-hint', '0') === '1') return;
+  save('psv-hint', '1');
+  els.hint.classList.add('show');
+  setTimeout(() => els.hint.classList.remove('show'), 4200);
+}
+
+function showInspect(index) {
+  const arriving = app.view !== 'inspect';
+  app.view = 'inspect';
+  app.index = index;
+  els.landing.hidden = true;
+  els.inspect.hidden = false;
+  renderInfo();
+  syncStage();
+  app.stage?.select(index, 0);
+  if (!arriving) return;
+  els.back.focus();
+  play('open');
+  buzz();
+  showHintOnce();
+}
+
+function showLanding() {
+  const leaving = app.view === 'inspect';
+  app.view = 'landing';
+  els.inspect.hidden = true;
+  els.landing.hidden = false;
+  syncStage();
+  if (!leaving) return;
+  const list = effectiveMode() === 'text' ? els.list : els.gallery;
+  list.children[app.index]?.focus();
+  play('back');
+}
+
+// ───────────────────────── routing: the hash is the source of truth ─────────────────────────
+
+function hashIndex() {
+  const id = location.hash.slice(1).toLowerCase();
+  return SOLIDS.findIndex((s) => s.id === id);
+}
+
+function route() {
+  const index = hashIndex();
+  if (index < 0) showLanding(); else showInspect(index);
+}
+
+// landing -> solid pushes, so back returns to the landing
+function open(index) {
+  history.pushState({ fromLanding: true }, '', `#${SOLIDS[index].id}`);
+  route();
+}
+
+// solid -> solid replaces, so back never walks through every solid
+function step(dir) {
+  if (app.view !== 'inspect' || app.stage?.busy()) return;
+  app.index = wrap(app.index + dir);
+  history.replaceState(history.state, '', `#${SOLIDS[app.index].id}`);
+  renderInfo();
+  app.stage?.select(app.index, dir);
+  play('swap');
+  buzz();
+}
+
+function back() {
+  if (history.state?.fromLanding) { history.back(); return; }
+  history.replaceState(null, '', location.pathname + location.search);
+  route();
+}
+
+// ───────────────────────── desktop input ─────────────────────────
+
+function onKey(e) {
+  if (app.view !== 'inspect') return;
+  if (e.key === 'ArrowDown') { e.preventDefault(); step(1); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); step(-1); }
+  else if (e.key === 'Escape') back();
+}
+
+// one wheel gesture = one step: locked until the wheel has been quiet for a moment
+const wheel = { locked: false, timer: 0 };
+function onWheel(e) {
+  if (app.view !== 'inspect') return;
+  e.preventDefault();
+  clearTimeout(wheel.timer);
+  wheel.timer = setTimeout(() => { wheel.locked = false; }, 220);
+  if (wheel.locked || Math.abs(e.deltaY) < 4) return;
+  wheel.locked = true;
+  step(e.deltaY > 0 ? 1 : -1);
+}
+
+function onLandingClick(e) {
+  const item = e.target.closest('[data-i]');
+  if (item) open(Number(item.dataset.i));
+}
+
+function bindUi() {
+  ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'].forEach((type) =>
+    addEventListener(type, unlockAudio, { capture: true, passive: true }));
+  els.sound.addEventListener('click', toggleSound);
+  els.modeText.addEventListener('click', () => setMode('text'));
+  els.modeGallery.addEventListener('click', () => setMode('gallery'));
+  els.scroll.addEventListener('click', onLandingClick);
+  els.back.addEventListener('click', back);
+  addEventListener('keydown', onKey);
+  addEventListener('wheel', onWheel, { passive: false });
+  addEventListener('popstate', route);
+  addEventListener('hashchange', route);
+}
+
+// ───────────────────────── the stage: one renderer, one canvas ─────────────────────────
+
+function buildStage(THREE, RoomEnvironment, onStep) {
+  const DIST = 9;                      // camera distance, in solid radii
+  const FILL = .23;                    // solid radius as a share of the short viewport side
+  const THUMB_FILL = .3;               // solid radius as a share of a slot
+  const HIT_SCALE = 1.15;              // fat-finger sphere
+  const SWAP_MS = 400;
+  const IDLE_DELAY = 2000;
+  const IDLE_SPEED = .28;              // rad/s
+  const IDLE_AXIS = new THREE.Vector3(.25, 1, .1).normalize();
+  const MAX_NUDGE = Math.max(...SOLIDS.map((s) => s.nudge));
+  const UNIT_TAN = Math.tan(Math.asin(1 / DIST));  // angular radius of a unit sphere
+
+  const canvas = els.canvas;
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setClearColor(BG, 1);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  // the page is light: the glass must refract --bg, not black
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(BG);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+  pmrem.dispose();
+
+  const inspectCam = makeCamera();
+  const thumbCam = makeCamera();
+  thumbCam.fov = fovFor(THUMB_FILL, 1);
+  thumbCam.updateProjectionMatrix();
+
+  const solids = SOLIDS.map(makeSolid);
+  const slots = [...els.gallery.querySelectorAll('.square')];
+
+  // scratch objects
+  const quat = new THREE.Quaternion();
+  const axis = new THREE.Vector3();
+  const sample = new THREE.Vector3();
+  const ndc = new THREE.Vector2();
+  const sphere = new THREE.Sphere();
+  const raycaster = new THREE.Raycaster();
+
+  let view = 'landing', mode = 'gallery';
+  let width = 1, height = 1, pxRadius = 100, span = 10;
+  let current = 0;
+  let swap = null;                     // { from, to, dir, start }
+  let raf = 0, last = 0;
+  let idle = 1, lastTouch = -1e9;
+  const spin = new THREE.Vector3();    // angular velocity, screen axes, rad/s
+  const pointer = { id: null, mode: null };
+
+  // ── setup ──
+
+  function makeCamera() {
+    const camera = new THREE.PerspectiveCamera(30, 1, .1, 100);
+    camera.position.z = DIST;
+    return camera;
+  }
+
+  // vertical fov that draws a unit sphere at pxRadius in a viewport viewH tall
+  function fovFor(radiusPx, viewH) {
+    return THREE.MathUtils.radToDeg(2 * Math.atan(UNIT_TAN * (viewH / 2) / radiusPx));
+  }
+
+  function unitGeometry(id) {
+    const geometry = {
+      tetrahedron: () => new THREE.TetrahedronGeometry(1, 0),
+      cube: () => new THREE.BoxGeometry(1, 1, 1),
+      octahedron: () => new THREE.OctahedronGeometry(1, 0),
+      dodecahedron: () => new THREE.DodecahedronGeometry(1, 0),
+      icosahedron: () => new THREE.IcosahedronGeometry(1, 0),
+    }[id]();
+    geometry.computeBoundingSphere();
+    const k = 1 / geometry.boundingSphere.radius;
+    return geometry.scale(k, k, k);
+  }
+
+  function glassMaterial(tint) {
+    const material = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, metalness: 0, roughness: .05,
+      transmission: 1, ior: 1.7, thickness: 1.1,
+      attenuationColor: new THREE.Color(tint), attenuationDistance: 1.9,
+      flatShading: true,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,  // let the edge lines win
+    });
+    if ('dispersion' in material) material.dispersion = 4;
+    return material;
+  }
+
+  // thumbnails: no transmission pass, just clearcoat and a little see-through
+  function thumbMaterial(tint) {
+    return new THREE.MeshPhysicalMaterial({
+      color: tint, metalness: 0, roughness: .25, envMapIntensity: .6,
+      clearcoat: 1, clearcoatRoughness: .08,
+      transparent: true, opacity: .7, flatShading: true,
+      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+    });
+  }
+
+  function makeSolid(def, i) {
+    const geometry = unitGeometry(def.id);
+    const glass = new THREE.Mesh(geometry, glassMaterial(def.tint));
+    const thumb = new THREE.Mesh(geometry, thumbMaterial(def.tint));
+    const edges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(geometry),
+      new THREE.LineBasicMaterial({ color: INK, toneMapped: false }),
+    );
+    const group = new THREE.Group();
+    group.add(glass, thumb, edges);
+    group.scale.setScalar(def.nudge);
+    group.quaternion.setFromEuler(new THREE.Euler(.45, .6 + i * .5, .12));
+    scene.add(group);
+    return { def, group, glass, thumb, edges, offset: 0 };
+  }
+
+  // ── layout ──
+
+  function resize() {
+    width = canvas.clientWidth || 1;
+    height = canvas.clientHeight || 1;
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(width, height, false);
+    layoutInspect();
+    if (!raf) clearCanvas();
+  }
+
+  // keep the solid centred on #stage and under ~55% of the short viewport side
+  function layoutInspect() {
+    if (view !== 'inspect') return;
+    const box = els.stage.getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    const short = Math.min(width, height);
+    pxRadius = Math.min(FILL * short, .42 * Math.min(box.width, box.height) / MAX_NUDGE);
+    inspectCam.fov = fovFor(pxRadius, height);
+    inspectCam.aspect = width / height;
+    const cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+    inspectCam.setViewOffset(width, height, width / 2 - cx, height / 2 - cy, width, height);
+    inspectCam.updateProjectionMatrix();
+    span = 2 * DIST * Math.tan(THREE.MathUtils.degToRad(inspectCam.fov) / 2);  // world height of the view
+  }
+
+  // ── motion ──
+
+  function rotate(solid, around, angle) {
+    quat.setFromAxisAngle(around, angle);
+    solid.group.quaternion.premultiply(quat).normalize();
+  }
+
+  function setFade(solid, alpha) {
+    [solid.glass.material, solid.edges.material].forEach((material) => {
+      const fading = alpha < 1;
+      if (material.transparent !== fading) { material.transparent = fading; material.needsUpdate = true; }
+      material.opacity = alpha;
+    });
+  }
+
+  function settle(solid) {
+    solid.offset = 0;
+    setFade(solid, 1);
+  }
+
+  // old leaves in the swipe direction, new arrives behind it; reduced motion crossfades in place
+  function updateSwap(now) {
+    if (!swap) return;
+    const t = clamp01((now - swap.start) / SWAP_MS);
+    const e = easeInOut(t);
+    const from = solids[swap.from], to = solids[swap.to];
+    if (reducedMotion.matches) {
+      setFade(from, 1 - e);
+      setFade(to, e);
+    } else {
+      from.offset = swap.dir * span * e;
+      to.offset = -swap.dir * span * (1 - e);
+    }
+    if (t < 1) return;
+    settle(from);
+    settle(to);
+    swap = null;
+  }
+
+  // inertia after a flick, then the idle turn eases back in
+  function updateSpin(dt, now) {
+    if (pointer.mode === 'spin') return;
+    const solid = solids[current];
+    const speed = spin.length();
+    if (speed > .01) {
+      rotate(solid, axis.copy(spin).normalize(), speed * dt);
+      spin.multiplyScalar(Math.exp(-2.6 * dt));
+    }
+    if (reducedMotion.matches) return;
+    const resting = now - lastTouch > IDLE_DELAY;
+    idle += ((resting ? 1 : 0) - idle) * Math.min(1, dt * (resting ? 1.2 : 10));
+    if (idle > .001) rotate(solid, IDLE_AXIS, IDLE_SPEED * idle * dt);
+  }
+
+  function updateGallery(dt) {
+    if (reducedMotion.matches) return;
+    solids.forEach((solid) => rotate(solid, IDLE_AXIS, IDLE_SPEED * dt));
+  }
+
+  // ── drawing ──
+
+  function present(active, kind) {
+    solids.forEach((solid) => {
+      solid.group.visible = active.includes(solid);
+      solid.glass.visible = kind === 'glass';
+      solid.thumb.visible = kind === 'thumb';
+      solid.group.position.set(0, kind === 'glass' ? solid.offset : 0, 0);
+    });
+  }
+
+  function clearCanvas() {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, width, height);
+    renderer.clear();
+  }
+
+  // each slot is a scissored viewport on the shared canvas, matched to its dom rect
+  function drawGallery() {
+    clearCanvas();
+    renderer.setScissorTest(true);
+    const frame = canvas.getBoundingClientRect();
+    solids.forEach((solid, i) => {
+      const box = slots[i].getBoundingClientRect();
+      if (!box.width || box.bottom < frame.top || box.top > frame.bottom) return;
+      const x = box.left - frame.left, y = frame.bottom - box.bottom;
+      renderer.setViewport(x, y, box.width, box.height);
+      renderer.setScissor(x, y, box.width, box.height);
+      present([solid], 'thumb');
+      renderer.render(scene, thumbCam);
+    });
+    renderer.setScissorTest(false);
+  }
+
+  function drawInspect() {
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, width, height);
+    present(swap ? [solids[swap.from], solids[swap.to]] : [solids[current]], 'glass');
+    renderer.render(scene, inspectCam);
+  }
+
+  // ── loop: runs only while there is something live to draw ──
+
+  function tick(now) {
+    raf = requestAnimationFrame(tick);
+    const dt = Math.min((now - last) / 1000, .05);
+    last = now;
+    if (view === 'inspect') { updateSwap(now); updateSpin(dt, now); drawInspect(); }
+    else { updateGallery(dt); drawGallery(); }
+  }
+
+  function syncLoop() {
+    const wanted = !document.hidden && (view === 'inspect' || mode === 'gallery');
+    if (wanted && !raf) {
+      last = performance.now();
+      raf = requestAnimationFrame(tick);
+    } else if (!wanted && raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+      clearCanvas();
+    }
+  }
+
+  // ── gestures: on the solid = spin, beside it = swipe ──
+
+  function hitsSolid(e) {
+    const frame = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - frame.left) / frame.width) * 2 - 1, -((e.clientY - frame.top) / frame.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, inspectCam);
+    const solid = solids[current];
+    sphere.center.copy(solid.group.position);
+    sphere.radius = solid.def.nudge * HIT_SCALE;
+    return raycaster.ray.intersectsSphere(sphere);
+  }
+
+  function onDown(e) {
+    if (view !== 'inspect' || pointer.id !== null || swap) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    Object.assign(pointer, {
+      id: e.pointerId, mode: hitsSolid(e) ? 'spin' : 'swipe',
+      x0: e.clientX, y0: e.clientY, t0: e.timeStamp,
+      x: e.clientX, y: e.clientY, t: e.timeStamp,
+    });
+    if (pointer.mode !== 'spin') return;
+    spin.set(0, 0, 0);
+    idle = 0;
+    lastTouch = e.timeStamp;
+  }
+
+  // free tumble about the screen axes: drag right turns about y, drag down about x
+  function onMove(e) {
+    if (e.pointerId !== pointer.id) return;
+    const dx = e.clientX - pointer.x, dy = e.clientY - pointer.y;
+    const dt = Math.max(e.timeStamp - pointer.t, 1) / 1000;
+    Object.assign(pointer, { x: e.clientX, y: e.clientY, t: e.timeStamp });
+    if (pointer.mode !== 'spin' || (!dx && !dy)) return;
+    const gain = 1.2 / pxRadius;
+    rotate(solids[current], axis.set(dy, dx, 0).normalize(), Math.hypot(dx, dy) * gain);
+    spin.lerp(sample.set(dy, dx, 0).multiplyScalar(gain / dt), .5);
+    lastTouch = e.timeStamp;
+  }
+
+  function releaseSpin(e) {
+    const held = e.timeStamp - pointer.t > 90;       // stopped before letting go: no flick
+    if (held || spin.length() < .4) spin.set(0, 0, 0);
+    spin.clampLength(0, 14);
+    lastTouch = e.timeStamp;
+  }
+
+  // far enough, or short but fast; mostly vertical
+  function releaseSwipe(e) {
+    const dx = e.clientX - pointer.x0, dy = e.clientY - pointer.y0;
+    const speed = Math.abs(dy) / Math.max(e.timeStamp - pointer.t0, 1);   // px per ms
+    const vertical = Math.abs(dy) > Math.abs(dx) * 1.2;
+    const enough = Math.abs(dy) >= 60 || (Math.abs(dy) >= 24 && speed >= .45);
+    if (vertical && enough) onStep(dy < 0 ? 1 : -1);
+  }
+
+  function endPointer() {
+    pointer.id = null;
+    pointer.mode = null;
+  }
+
+  function onUp(e) {
+    if (e.pointerId !== pointer.id) return;
+    if (pointer.mode === 'spin') releaseSpin(e); else releaseSwipe(e);
+    endPointer();
+  }
+
+  function onCancel(e) {
+    if (e.pointerId !== pointer.id) return;
+    if (pointer.mode === 'spin') { spin.set(0, 0, 0); lastTouch = e.timeStamp; }
+    endPointer();
+  }
+
+  function bind() {
+    canvas.addEventListener('pointerdown', onDown);
+    canvas.addEventListener('pointermove', onMove);
+    canvas.addEventListener('pointerup', onUp);
+    canvas.addEventListener('pointercancel', onCancel);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    const observer = new ResizeObserver(resize);
+    observer.observe(canvas);
+    observer.observe(els.stage);
+    addEventListener('orientationchange', resize);
+    document.addEventListener('visibilitychange', syncLoop);
+    reducedMotion.addEventListener('change', () => solids.forEach(settle));
+  }
+
+  // ── public ──
+
+  function show(nextView, nextMode) {
+    const entering = nextView === 'inspect' && view !== 'inspect';
+    view = nextView;
+    mode = nextMode;
+    if (entering) { idle = 1; spin.set(0, 0, 0); endPointer(); }
+    if (view !== 'inspect' && swap) { settle(solids[swap.from]); settle(solids[swap.to]); swap = null; }
+    layoutInspect();
+    syncLoop();
+  }
+
+  function select(index, dir) {
+    if (index === current) return;
+    if (swap) { settle(solids[swap.from]); settle(solids[swap.to]); swap = null; }
+    if (dir && view === 'inspect') swap = { from: current, to: index, dir, start: performance.now() };
+    current = index;
+    spin.set(0, 0, 0);
+  }
+
+  bind();
+  resize();
+  return { show, select, busy: () => swap !== null };
+}
+
+// three loads lazily so the text index still works without webgl or the cdn
+async function createStage() {
+  try {
+    const THREE = await import('three');
+    const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+    return buildStage(THREE, RoomEnvironment, step);
+  } catch (err) {
+    console.warn('No WebGL stage, falling back to the text index.', err);
+    return null;
+  }
+}
+
+// ───────────────────────── boot ─────────────────────────
+
+async function boot() {
+  buildLanding();
+  bindUi();
+  renderSound();
+  renderMode();
+  route();
+  app.stage = await createStage();
+  app.webgl = app.stage !== null;
+  app.stage?.select(app.index, 0);
+  renderMode();
+}
+
+boot();
+</script>
+</body>
+</html>
