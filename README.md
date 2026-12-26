@@ -23,6 +23,15 @@ python3 -m http.server
 
 Then open http://localhost:8000.
 
+## Deploy
+
+One file, no build. There is no CI: `index.html` is copied to the server by
+hand (`rsync -t index.html hostinger:/usr/share/nginx/com.poroq.psv/html/`,
+where `hostinger` is an SSH alias). The plan is for the server to pull from
+GitHub on a timer instead; that is not set up yet. `deploy/nginx.conf` is the
+site's nginx config, kept here for reference and applied by hand (it lives on
+the server as `/etc/nginx/sites-available/com.poroq.psv.conf`).
+
 ## License
 
 The author disclaims copyright to this source code. In place of a legal
