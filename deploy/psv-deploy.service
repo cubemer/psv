@@ -1,0 +1,17 @@
+[Unit]
+Description=Pull and deploy psv.poroq.com from GitHub
+Wants=network-online.target
+After=network-online.target
+OnFailure=psv-deploy-failed.service
+
+[Service]
+Type=oneshot
+User=pulldeploy
+StateDirectory=pull-deploy/psv
+Environment=HOME=%S/pull-deploy/psv
+Environment=GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=30
+PrivateTmp=true
+TimeoutStartSec=5min
+ExecStart=/usr/local/bin/pull-deploy /etc/pull-deploy/psv.conf
+# runs as root, only after a clean run: clear the notice unless a build is still marked failed
+ExecStartPost=+/bin/sh -c '[ -e %S/pull-deploy/psv/failed ] || rm -f /etc/motd.d/psv-deploy'

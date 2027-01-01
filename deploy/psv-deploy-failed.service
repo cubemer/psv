@@ -1,0 +1,6 @@
+[Unit]
+Description=Leave a login notice when the psv deploy fails
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'echo "psv deploy is failing. run: journalctl -u psv-deploy -p err" > /etc/motd.d/psv-deploy'
